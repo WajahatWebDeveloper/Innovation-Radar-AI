@@ -64,7 +64,6 @@ import {
 import { appendFormSubmissionToSheet, SheetsAuthExpiredError } from './services/googleSheetsService.ts';
 import {
   buildDemoChecklist,
-  buildDemoFetchData,
   buildDemoFormSubmissions,
   buildDemoSendHistory,
   buildDemoSubscribers,
@@ -484,13 +483,14 @@ export default function App() {
     setAccessToken(null);
     setAuthNotice(null);
     setSubscribers(buildDemoSubscribers());
-    setLastFetch(buildDemoFetchData());
+    setLastFetch(null);
     setFormSubmissions(buildDemoFormSubmissions());
     setSendHistory(buildDemoSendHistory());
     setChecklist(buildDemoChecklist());
     setSheetConfig(null);
     setActiveTab('overview');
-    notify('Entered Demo Account mode. Live Gmail & Google Sheets sync stay disabled until you sign in.', 'info');
+    notify('Entered Demo Account mode — scanning live public RSS feeds now.', 'info');
+    void handleFetchInnovations(false, true);
   };
 
   const handleLogin = async () => {
@@ -594,7 +594,7 @@ export default function App() {
   );
 
   const handleFetchInnovations = useCallback(
-    async (triggeredBySchedule = false) => {
+    async (triggeredBySchedule = false, stayOnOverview = false) => {
       if (isFetching) return;
       const activeCount = sources.filter((s) => s.active).length;
       if (activeCount === 0) {
@@ -624,7 +624,7 @@ export default function App() {
           'success'
         );
 
-        if (data.articles.length === 0) {
+        if (data.articles.length === 0 || stayOnOverview) {
           setActiveTab('overview');
           return;
         }
@@ -659,7 +659,7 @@ export default function App() {
         setPipelineStage(null);
       }
     },
-    [isFetching, sources, settings.automationMode, selectedRecipientEmails, notify]
+    [isFetching, isDemo, sources, settings.automationMode, selectedRecipientEmails, notify]
   );
 
   // Optional in-tab daily schedule check (fires once per day at/after scheduleTime while app is open)
