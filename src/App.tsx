@@ -118,6 +118,16 @@ interface ToastMessage {
   tone: 'info' | 'success' | 'error';
 }
 
+async function readJsonSafe<T>(resp: Response): Promise<{ ok: boolean; data: T | null; rawText: string }> {
+  const rawText = await resp.text();
+  if (!rawText) return { ok: false, data: null, rawText: '' };
+  try {
+    return { ok: true, data: JSON.parse(rawText) as T, rawText };
+  } catch {
+    return { ok: false, data: null, rawText };
+  }
+}
+
 export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
@@ -233,10 +243,12 @@ export default function App() {
           }),
         });
         if (!resp.ok) return;
-        const data = (await resp.json()) as {
+        const parsed = await readJsonSafe<{
           ok: boolean;
           submissions?: FormSubmission[];
-        };
+        }>(resp);
+        if (!parsed.ok || !parsed.data) return;
+        const data = parsed.data;
         if (!data.ok || !Array.isArray(data.submissions)) return;
 
         const existingSubIds = new Set(submissionsRef.current.map((s) => s.id));
@@ -607,12 +619,39 @@ export default function App() {
       setPipelineStage(`Fetching ${activeCount} public RSS feeds, deduplicating, and ranking...`);
 
       try {
-        const resp = await fetch('/api/fetch-feeds', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sources }),
-        });
-        const data = (await resp.json()) as FetchPipelineResponse & { error?: string };
+        let resp: Response | null = null;
+        let parsed: { ok: boolean; data: (FetchPipelineResponse & { error?: string }) | null; rawText: string } = {
+          ok: false,
+          data: null,
+          rawText: '',
+        };
+
+        // Retry once automatically if the hosting proxy returns a transient HTML/5xx response
+        for (let attempt = 0; attempt < 2; attempt++) {
+          resp = await fetch('/api/fetch-feeds', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ sources }),
+          });
+          parsed = await readJsonSafe<FetchPipelineResponse & { error?: string }>(resp);
+          if (parsed.ok && parsed.data) break;
+          if (attempt === 0 && (resp.status >= 500 || !parsed.ok)) {
+            await new Promise((r) => setTimeout(r, 900));
+            continue;
+          }
+          break;
+        }
+
+        if (!resp || !parsed.ok || !parsed.data) {
+          throw new Error(
+            'The RSS research server is temporarily unavailable or still starting up. Please refresh the page and try again in a few seconds.'
+          );
+        }
+
+        const data = parsed.data;
         if (!resp.ok) {
           throw new Error(data.error || 'Failed to fetch RSS feeds.');
         }

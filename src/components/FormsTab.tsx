@@ -148,9 +148,15 @@ export function FormsTab({
           sourceUrl: window.location.href,
         }),
       });
-      const data = (await resp.json()) as { ok: boolean; error?: string; message?: string };
-      if (!resp.ok || !data.ok) {
-        onNotify(data.error || 'Test submission failed.', 'error');
+      const rawText = await resp.text();
+      let data: { ok: boolean; error?: string; message?: string } | null = null;
+      try {
+        data = JSON.parse(rawText) as { ok: boolean; error?: string; message?: string };
+      } catch {
+        data = null;
+      }
+      if (!data || !resp.ok || !data.ok) {
+        onNotify(data?.error || 'Test submission failed. Please refresh and try again.', 'error');
         return;
       }
       setTestEmail('');

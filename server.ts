@@ -413,6 +413,21 @@ async function startServer() {
 </html>`);
   });
 
+  // Always return valid JSON for unknown /api/* routes instead of HTML fallback pages
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
+
+  // Always return valid JSON for API middleware/parse errors
+  app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api/')) {
+      const msg = err instanceof Error ? err.message : 'Unexpected server error.';
+      res.status(400).json({ ok: false, error: msg });
+      return;
+    }
+    next(err);
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

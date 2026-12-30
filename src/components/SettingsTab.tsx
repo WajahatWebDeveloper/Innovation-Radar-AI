@@ -94,12 +94,17 @@ export function SettingsTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: trimmedUrl }),
       });
-      const data = (await resp.json()) as {
-        ok: boolean;
-        itemsFound?: number;
-        feedTitle?: string;
-        error?: string;
-      };
+      const rawText = await resp.text();
+      let data: { ok: boolean; itemsFound?: number; feedTitle?: string; error?: string } | null = null;
+      try {
+        data = JSON.parse(rawText) as { ok: boolean; itemsFound?: number; feedTitle?: string; error?: string };
+      } catch {
+        data = null;
+      }
+      if (!data) {
+        setValidationError('Could not reach the feed validator right now. Please try again in a moment.');
+        return;
+      }
       if (!resp.ok || !data.ok) {
         setValidationError(data.error || 'Could not verify this RSS or Atom feed.');
         return;
