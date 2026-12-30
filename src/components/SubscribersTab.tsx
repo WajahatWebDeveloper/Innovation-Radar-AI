@@ -10,7 +10,7 @@ import {
   X,
   Search,
 } from 'lucide-react';
-import { type Subscriber } from '../types.ts';
+import { type GoogleSheetConfig, type Subscriber } from '../types.ts';
 import {
   createSubscriberId,
   exportSubscribersJson,
@@ -20,16 +20,29 @@ import {
   parseImportedSubscribersJson,
   triggerFileDownload,
 } from '../services/storage.ts';
+import { GoogleSheetConnectPanel } from './GoogleSheetConnectPanel.tsx';
 
 interface SubscribersTabProps {
   subscribers: Subscriber[];
+  sheetConfig: GoogleSheetConfig | null;
+  accessToken: string | null;
+  isDemo: boolean;
   onChange: (next: Subscriber[]) => void;
+  onChangeSheetConfig: (next: GoogleSheetConfig | null) => void;
+  onAuthExpired: () => void;
+  onRequestGoogleSignIn: () => void;
   onNotify: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
 export function SubscribersTab({
   subscribers,
+  sheetConfig,
+  accessToken,
+  isDemo,
   onChange,
+  onChangeSheetConfig,
+  onAuthExpired,
+  onRequestGoogleSignIn,
   onNotify,
 }: SubscribersTabProps) {
   const [singleEmail, setSingleEmail] = useState('');
@@ -218,6 +231,19 @@ export function SubscribersTab({
 
   return (
     <div className="space-y-6">
+      {/* Google Sheets Connect & Sync */}
+      <GoogleSheetConnectPanel
+        sheetConfig={sheetConfig}
+        subscribers={subscribers}
+        accessToken={accessToken}
+        isDemo={isDemo}
+        onChangeSheetConfig={onChangeSheetConfig}
+        onChangeSubscribers={onChange}
+        onAuthExpired={onAuthExpired}
+        onRequestGoogleSignIn={onRequestGoogleSignIn}
+        onNotify={onNotify}
+      />
+
       {/* Summary & backup bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-6 py-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">

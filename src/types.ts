@@ -166,6 +166,21 @@ export interface AutomationChecklist {
   appsScriptCopied: boolean;
   dailyTriggerInstalled: boolean;
   websiteFormConnected: boolean;
+  googleSheetConnected: boolean;
+}
+
+export interface SheetTabInfo {
+  sheetId: number;
+  title: string;
+}
+
+export interface GoogleSheetConfig {
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  sheetName: string;
+  spreadsheetUrl: string;
+  autoAppendFormSignups: boolean;
+  lastSyncedAt?: string;
 }
 
 export const DEFAULT_RSS_SOURCES: RssSource[] = [

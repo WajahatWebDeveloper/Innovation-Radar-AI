@@ -93,6 +93,17 @@ export function AutomationTab({
         onAction: () => onNavigate('subscribers'),
       },
       {
+        key: 'googleSheetConnected' as const,
+        title: 'Connect Google Sheet for subscriber sync',
+        detail: checklist.googleSheetConnected
+          ? 'Connected to Google Sheets for two-way backup and signup logging.'
+          : 'Optional: link a spreadsheet to import/export subscribers and auto-log website signups.',
+        done: checklist.googleSheetConnected,
+        locked: false,
+        actionLabel: 'Subscribers',
+        onAction: () => onNavigate('subscribers'),
+      },
+      {
         key: 'websiteFormConnected' as const,
         title: 'Connect website signup form',
         detail: `${activeFormsCount} active website form${activeFormsCount === 1 ? '' : 's'} configured for automatic capture.`,

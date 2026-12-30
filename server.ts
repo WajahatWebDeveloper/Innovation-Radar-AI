@@ -14,6 +14,19 @@ import {
   registerForms,
   renderHostedFormHtml,
 } from './server/formsStore.ts';
+import {
+  actionBuckets,
+  checkRateLimit,
+  clearRateLimit,
+  getClientKey,
+  issueCsrfToken,
+  loginBuckets,
+  recordRateLimitHit,
+  validateEmailAddress,
+  validateFullName,
+  validateStrongPassword,
+  verifyCsrfAndOrigin,
+} from './server/authSecurity.ts';
 import { DEFAULT_RSS_SOURCES, type RssSource, INDUSTRIES, type Industry } from './src/types.ts';
 
 dotenv.config();
@@ -81,6 +94,152 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'innovation-radar-ai' });
+  });
+
+  // Issue CSRF protection token cookie (HttpOnly) + matching header value
+  app.get('/api/auth/csrf', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const csrfToken = issueCsrfToken(req, res);
+    res.json({ ok: true, csrfToken });
+  });
+
+  // Validate sign-up input and enforce signup rate limit (CSRF-protected)
+  app.post('/api/auth/validate-signup', (req: Request, res: Response) => {
+    const csrf = verifyCsrfAndOrigin(req);
+    if (!csrf.ok) {
+      res.status(403).json({ ok: false, error: csrf.error });
+      return;
+    }
+
+    const ipKey = getClientKey(req);
+    const limit = checkRateLimit(actionBuckets, `signup:${ipKey}`, 10, 15 * 60_000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        error: `Too many sign-up attempts. Please wait ${limit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const nameRes = validateFullName(req.body?.fullName);
+    if (!nameRes.ok) {
+      res.status(400).json({ ok: false, error: nameRes.error });
+      return;
+    }
+    const emailRes = validateEmailAddress(req.body?.email);
+    if (!emailRes.ok) {
+      res.status(400).json({ ok: false, error: emailRes.error });
+      return;
+    }
+    const passRes = validateStrongPassword(req.body?.password);
+    if (!passRes.ok) {
+      res.status(400).json({ ok: false, error: passRes.error });
+      return;
+    }
+    if (req.body?.password !== req.body?.confirmPassword) {
+      res.status(400).json({ ok: false, error: 'Passwords do not match.' });
+      return;
+    }
+
+    recordRateLimitHit(actionBuckets, `signup:${ipKey}`);
+    res.json({ ok: true, fullName: nameRes.fullName, email: emailRes.email });
+  });
+
+  // Check login rate limit before authenticating (CSRF-protected)
+  app.post('/api/auth/login-check', (req: Request, res: Response) => {
+    const csrf = verifyCsrfAndOrigin(req);
+    if (!csrf.ok) {
+      res.status(403).json({ ok: false, error: csrf.error });
+      return;
+    }
+
+    const emailRes = validateEmailAddress(req.body?.email);
+    if (!emailRes.ok) {
+      res.status(400).json({ ok: false, error: emailRes.error });
+      return;
+    }
+    if (typeof req.body?.password !== 'string' || req.body.password.length === 0) {
+      res.status(400).json({ ok: false, error: 'Please enter your password.' });
+      return;
+    }
+
+    const key = getClientKey(req, emailRes.email);
+    const limit = checkRateLimit(loginBuckets, `login:${key}`, 6, 15 * 60_000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        error: `Too many failed sign-in attempts. Please wait ${Math.ceil(limit.retryAfterSec / 60)} minute(s) before trying again.`,
+      });
+      return;
+    }
+    res.json({ ok: true, email: emailRes.email, remainingAttempts: limit.remaining });
+  });
+
+  // Record failed/successful login attempts for sliding-window rate limiting
+  app.post('/api/auth/login-outcome', (req: Request, res: Response) => {
+    const csrf = verifyCsrfAndOrigin(req);
+    if (!csrf.ok) {
+      res.status(403).json({ ok: false, error: csrf.error });
+      return;
+    }
+    const emailRes = validateEmailAddress(req.body?.email);
+    if (!emailRes.ok) {
+      res.status(400).json({ ok: false, error: emailRes.error });
+      return;
+    }
+    const key = `login:${getClientKey(req, emailRes.email)}`;
+    if (req.body?.success === true) {
+      clearRateLimit(loginBuckets, key);
+    } else {
+      recordRateLimitHit(loginBuckets, key);
+    }
+    res.json({ ok: true });
+  });
+
+  // Validate forgot-password / email-change / resend actions and apply rate limit
+  app.post('/api/auth/action-check', (req: Request, res: Response) => {
+    const csrf = verifyCsrfAndOrigin(req);
+    if (!csrf.ok) {
+      res.status(403).json({ ok: false, error: csrf.error });
+      return;
+    }
+    const action = String(req.body?.action || '').trim();
+    if (!['reset', 'verify_resend', 'email_change', 'password_change'].includes(action)) {
+      res.status(400).json({ ok: false, error: 'Invalid auth action.' });
+      return;
+    }
+    if (action === 'password_change') {
+      const passRes = validateStrongPassword(req.body?.newPassword);
+      if (!passRes.ok) {
+        res.status(400).json({ ok: false, error: passRes.error });
+        return;
+      }
+      if (req.body?.newPassword !== req.body?.confirmPassword) {
+        res.status(400).json({ ok: false, error: 'New passwords do not match.' });
+        return;
+      }
+    } else if (action !== 'verify_resend') {
+      const emailRes = validateEmailAddress(req.body?.email);
+      if (!emailRes.ok) {
+        res.status(400).json({ ok: false, error: emailRes.error });
+        return;
+      }
+    }
+
+    const key = `${action}:${getClientKey(req, typeof req.body?.email === 'string' ? req.body.email : '')}`;
+    const limit = checkRateLimit(actionBuckets, key, 5, 10 * 60_000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        error: `Too many requests. Please wait ${limit.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+    recordRateLimitHit(actionBuckets, key);
+    res.json({ ok: true });
   });
 
   // Register client-managed signup forms in server memory so hosted/embedded website forms work immediately

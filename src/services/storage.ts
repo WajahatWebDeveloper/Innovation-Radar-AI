@@ -4,6 +4,7 @@ import {
   type AutomationChecklist,
   type FetchPipelineResponse,
   type FormSubmission,
+  type GoogleSheetConfig,
   type NewsletterSendRecord,
   type NewsletterSettings,
   type RssSource,
@@ -20,6 +21,7 @@ const STORAGE_KEYS = {
   forms: 'innovation_radar_forms_v1',
   formSubmissions: 'innovation_radar_form_submissions_v1',
   checklist: 'innovation_radar_automation_checklist_v1',
+  sheetConfig: 'innovation_radar_sheet_config_v1',
 } as const;
 
 const EMAIL_REGEX = /^[^\s@<>(),;:"'[\]\\]+@[^\s@<>(),;:"'[\]\\]+\.[a-zA-Z]{2,}$/;
@@ -300,6 +302,7 @@ export const DEFAULT_AUTOMATION_CHECKLIST: AutomationChecklist = {
   appsScriptCopied: false,
   dailyTriggerInstalled: false,
   websiteFormConnected: false,
+  googleSheetConnected: false,
 };
 
 export function loadAutomationChecklist(): AutomationChecklist {
@@ -312,4 +315,18 @@ export function loadAutomationChecklist(): AutomationChecklist {
 
 export function saveAutomationChecklist(checklist: AutomationChecklist): void {
   safeWriteJson(STORAGE_KEYS.checklist, checklist);
+}
+
+export function loadSheetConfig(): GoogleSheetConfig | null {
+  const loaded = safeReadJson<GoogleSheetConfig | null>(STORAGE_KEYS.sheetConfig, null);
+  if (!loaded || !loaded.spreadsheetId || !loaded.sheetName) return null;
+  return loaded;
+}
+
+export function saveSheetConfig(config: GoogleSheetConfig | null): void {
+  if (!config) {
+    window.localStorage.removeItem(STORAGE_KEYS.sheetConfig);
+    return;
+  }
+  safeWriteJson(STORAGE_KEYS.sheetConfig, config);
 }

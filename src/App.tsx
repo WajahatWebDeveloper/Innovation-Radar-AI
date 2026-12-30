@@ -16,12 +16,14 @@ import {
   Loader2,
   Zap,
   ClipboardList,
+  UserCog,
 } from 'lucide-react';
 import {
   type AutomationChecklist,
   type DeliveryRecipientResult,
   type FetchPipelineResponse,
   type FormSubmission,
+  type GoogleSheetConfig,
   type NewsletterSendRecord,
   type NewsletterSettings,
   type RssSource,
@@ -29,11 +31,14 @@ import {
   type Subscriber,
 } from './types.ts';
 import {
+  applyVerificationCode,
   clearCachedToken,
   getAccessToken,
   googleSignIn,
   initAuth,
+  isGoogleLinked,
   logout,
+  verifyResetActionCode,
 } from './services/auth.ts';
 import {
   createSubscriberId,
@@ -43,6 +48,7 @@ import {
   loadSavedFormSubmissions,
   loadSendHistory,
   loadSettings,
+  loadSheetConfig,
   loadSources,
   loadSubscribers,
   normalizeEmail,
@@ -52,9 +58,20 @@ import {
   saveLastFetch,
   saveSendHistory,
   saveSettings,
+  saveSheetConfig,
   saveSources,
   saveSubscribers,
 } from './services/storage.ts';
+import { appendFormSubmissionToSheet, SheetsAuthExpiredError } from './services/googleSheetsService.ts';
+import {
+  buildDemoChecklist,
+  buildDemoFetchData,
+  buildDemoFormSubmissions,
+  buildDemoSendHistory,
+  buildDemoSubscribers,
+  DEMO_USER_EMAIL,
+  DEMO_USER_NAME,
+} from './services/demoData.ts';
 import { buildNewsletterSubject } from './services/newsletterTemplate.ts';
 import { sendNewsletterBatch } from './services/gmailService.ts';
 import { GoogleSignInScreen } from './components/GoogleSignInScreen.tsx';
@@ -66,8 +83,18 @@ import { FormsTab } from './components/FormsTab.tsx';
 import { NewsletterTab, type ActiveSendProgress } from './components/NewsletterTab.tsx';
 import { AutomationTab } from './components/AutomationTab.tsx';
 import { SettingsTab } from './components/SettingsTab.tsx';
+import { AccountTab } from './components/AccountTab.tsx';
+import { type OtherEmailView } from './components/OtherEmailAuthPanel.tsx';
 
-type NavTab = 'overview' | 'feed' | 'subscribers' | 'forms' | 'newsletter' | 'automation' | 'settings';
+type NavTab =
+  | 'overview'
+  | 'feed'
+  | 'subscribers'
+  | 'forms'
+  | 'newsletter'
+  | 'automation'
+  | 'account'
+  | 'settings';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -76,6 +103,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard
   { id: 'forms', label: 'Forms', icon: ClipboardList },
   { id: 'newsletter', label: 'Newsletter', icon: Mail },
   { id: 'automation', label: 'Automation', icon: Zap },
+  { id: 'account', label: 'Account', icon: UserCog },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -94,10 +122,15 @@ interface ToastMessage {
 export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [initialEmailView, setInitialEmailView] = useState<OtherEmailView | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [resetOobCode, setResetOobCode] = useState<string | null>(null);
+  const [resetTargetEmail, setResetTargetEmail] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -115,6 +148,7 @@ export default function App() {
   const [checklist, setChecklist] = useState<AutomationChecklist>(() =>
     loadAutomationChecklist()
   );
+  const [sheetConfig, setSheetConfig] = useState<GoogleSheetConfig | null>(() => loadSheetConfig());
   const [isSyncingForms, setIsSyncingForms] = useState(false);
 
   const [isFetching, setIsFetching] = useState(false);
@@ -139,15 +173,39 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Persist local state changes
-  useEffect(() => saveSubscribers(subscribers), [subscribers]);
-  useEffect(() => saveSources(sources), [sources]);
-  useEffect(() => saveSettings(settings), [settings]);
-  useEffect(() => saveLastFetch(lastFetch), [lastFetch]);
-  useEffect(() => saveSendHistory(sendHistory), [sendHistory]);
-  useEffect(() => saveForms(forms), [forms]);
-  useEffect(() => saveFormSubmissions(formSubmissions), [formSubmissions]);
-  useEffect(() => saveAutomationChecklist(checklist), [checklist]);
+  // Persist local state changes only for real sessions (Demo Account stays isolated)
+  useEffect(() => {
+    if (!isDemo) saveSubscribers(subscribers);
+  }, [subscribers, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveSources(sources);
+  }, [sources, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveSettings(settings);
+  }, [settings, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveLastFetch(lastFetch);
+  }, [lastFetch, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveSendHistory(sendHistory);
+  }, [sendHistory, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveForms(forms);
+  }, [forms, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveFormSubmissions(formSubmissions);
+  }, [formSubmissions, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveAutomationChecklist(checklist);
+  }, [checklist, isDemo]);
+  useEffect(() => {
+    if (!isDemo) saveSheetConfig(sheetConfig);
+  }, [sheetConfig, isDemo]);
+
+  const handleChangeSheetConfig = useCallback((next: GoogleSheetConfig | null) => {
+    setSheetConfig(next);
+    setChecklist((prev) => ({ ...prev, googleSheetConnected: Boolean(next) }));
+  }, []);
 
   // Sync created website forms to the server so hosted links and embed codes stay active
   useEffect(() => {
@@ -229,6 +287,28 @@ export default function App() {
             subscribersAdded: true,
             websiteFormConnected: true,
           }));
+
+          // Optionally auto-append newly captured website signups to connected Google Sheet
+          const tokenNow = getAccessToken() || accessToken;
+          if (!isDemo && tokenNow && sheetConfig?.autoAppendFormSignups) {
+            for (const sub of processedIncoming) {
+              if (sub.status !== 'imported') continue;
+              try {
+                await appendFormSubmissionToSheet(
+                  tokenNow,
+                  sheetConfig.spreadsheetId,
+                  sheetConfig.sheetName,
+                  sub
+                );
+              } catch (err) {
+                if (err instanceof SheetsAuthExpiredError) {
+                  clearCachedToken();
+                  setAccessToken(null);
+                  break;
+                }
+              }
+            }
+          }
         }
         setFormSubmissions((prev) => [...processedIncoming, ...prev].slice(0, 300));
 
@@ -246,7 +326,15 @@ export default function App() {
         if (!silent) setIsSyncingForms(false);
       }
     },
-    [forms, settings.autoImportFormSubscribers, settings.autoSelectFormSubscribers, notify]
+    [
+      forms,
+      settings.autoImportFormSubscribers,
+      settings.autoSelectFormSubscribers,
+      isDemo,
+      accessToken,
+      sheetConfig,
+      notify,
+    ]
   );
 
   // Poll incoming website form submissions while the dashboard is open
@@ -304,35 +392,130 @@ export default function App() {
     [settings.autoSelectFormSubscribers, notify]
   );
 
-  // Auth listener
+  // Handle Firebase email verification / password reset action links if redirected to this app
   useEffect(() => {
-    const unsubscribe = initAuth(
-      (signedInUser, token) => {
-        setUser(signedInUser);
-        setAccessToken(token);
-        setNeedsAuth(false);
-        setIsCheckingAuth(false);
-      },
-      () => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const oobCode = params.get('oobCode');
+    if (!mode || !oobCode) return;
+
+    const cleanUrl = () => {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    };
+
+    if (mode === 'verifyEmail') {
+      void (async () => {
+        try {
+          await applyVerificationCode(oobCode);
+          cleanUrl();
+          setInitialEmailView('signin');
+          setUnverifiedEmail(null);
+          notify('Email verified successfully. Your account is now active.', 'success');
+        } catch (err) {
+          cleanUrl();
+          setAuthNotice(
+            err instanceof Error
+              ? err.message
+              : 'This verification link is invalid or expired. Request a new link.'
+          );
+        }
+      })();
+    } else if (mode === 'resetPassword') {
+      void (async () => {
+        try {
+          const email = await verifyResetActionCode(oobCode);
+          setResetOobCode(oobCode);
+          setResetTargetEmail(email);
+          setInitialEmailView('reset');
+          setNeedsAuth(true);
+          setIsCheckingAuth(false);
+        } catch (err) {
+          cleanUrl();
+          setAuthNotice(
+            err instanceof Error
+              ? err.message
+              : 'This password reset link is invalid or expired. Request a new link.'
+          );
+          setInitialEmailView('forgot');
+          setNeedsAuth(true);
+          setIsCheckingAuth(false);
+        }
+      })();
+    }
+  }, [notify]);
+
+  // Auth listener (supports Google Sign-In and verified Other Email Account sessions)
+  useEffect(() => {
+    const unsubscribe = initAuth((signedInUser, token) => {
+      if (!signedInUser) {
         setUser(null);
         setAccessToken(null);
+        setUnverifiedEmail(null);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
+        return;
       }
-    );
+
+      // Require email verification for Email/Password-only accounts before entering the dashboard
+      if (!isGoogleLinked(signedInUser) && !signedInUser.emailVerified) {
+        setUser(signedInUser);
+        setAccessToken(null);
+        setUnverifiedEmail(signedInUser.email || null);
+        setInitialEmailView('verify');
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+        return;
+      }
+
+      setUser(signedInUser);
+      setAccessToken(token);
+      setUnverifiedEmail(null);
+      setInitialEmailView((prev) => (prev === 'verify' ? null : prev));
+      setNeedsAuth(false);
+      setIsCheckingAuth(false);
+    });
     return unsubscribe;
   }, []);
+
+  const handleEnterDemo = () => {
+    setIsDemo(true);
+    setNeedsAuth(false);
+    setUser(null);
+    setAccessToken(null);
+    setAuthNotice(null);
+    setSubscribers(buildDemoSubscribers());
+    setLastFetch(buildDemoFetchData());
+    setFormSubmissions(buildDemoFormSubmissions());
+    setSendHistory(buildDemoSendHistory());
+    setChecklist(buildDemoChecklist());
+    setSheetConfig(null);
+    setActiveTab('overview');
+    notify('Entered Demo Account mode. Live Gmail & Google Sheets sync stay disabled until you sign in.', 'info');
+  };
 
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
       const result = await googleSignIn();
+      setIsDemo(false);
       setUser(result.user);
       setAccessToken(result.accessToken);
+      setUnverifiedEmail(null);
+      setInitialEmailView(null);
       setNeedsAuth(false);
       setAuthNotice(null);
-      notify(`Connected to Gmail as ${result.user.email || 'your Google account'}.`, 'success');
+      // Restore real locally persisted workspace data when switching out of Demo mode
+      setSubscribers(loadSubscribers());
+      setSources(loadSources());
+      setSettings(loadSettings());
+      setLastFetch(loadLastFetch());
+      setSendHistory(loadSendHistory());
+      setForms(loadForms());
+      setFormSubmissions(loadSavedFormSubmissions());
+      setChecklist(loadAutomationChecklist());
+      setSheetConfig(loadSheetConfig());
+      notify(`Connected to Google as ${result.user.email || 'your account'}.`, 'success');
     } catch (err) {
       const message =
         err instanceof Error && err.message
@@ -350,12 +533,59 @@ export default function App() {
 
   const handleLogout = async () => {
     abortSendRef.current?.abort();
-    await logout();
+    if (!isDemo) {
+      await logout();
+    }
+    setIsDemo(false);
     setUser(null);
     setAccessToken(null);
+    setUnverifiedEmail(null);
+    setInitialEmailView(null);
+    setResetOobCode(null);
+    setResetTargetEmail(null);
     setNeedsAuth(true);
     setPendingConfirm(null);
     setSendProgress(null);
+    setSubscribers(loadSubscribers());
+    setSources(loadSources());
+    setSettings(loadSettings());
+    setLastFetch(loadLastFetch());
+    setSendHistory(loadSendHistory());
+    setForms(loadForms());
+    setFormSubmissions(loadSavedFormSubmissions());
+    setChecklist(loadAutomationChecklist());
+    setSheetConfig(loadSheetConfig());
+  };
+
+  const handleEmailAuthSuccess = (signedInUser: User) => {
+    setIsDemo(false);
+    setUser(signedInUser);
+    setAccessToken(getAccessToken());
+    setUnverifiedEmail(null);
+    setInitialEmailView(null);
+    setResetOobCode(null);
+    setResetTargetEmail(null);
+    setAuthNotice(null);
+    setNeedsAuth(false);
+    setSubscribers(loadSubscribers());
+    setSources(loadSources());
+    setSettings(loadSettings());
+    setLastFetch(loadLastFetch());
+    setSendHistory(loadSendHistory());
+    setForms(loadForms());
+    setFormSubmissions(loadSavedFormSubmissions());
+    setChecklist(loadAutomationChecklist());
+    setSheetConfig(loadSheetConfig());
+    setActiveTab('overview');
+    notify(`Signed in as ${signedInUser.email || 'your account'}.`, 'success');
+  };
+
+  const handleClearActionCode = () => {
+    setResetOobCode(null);
+    setResetTargetEmail(null);
+    if (window.location.search.includes('oobCode=')) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
   };
 
   const selectedRecipientEmails = useMemo(
@@ -400,7 +630,7 @@ export default function App() {
         }
 
         if (settings.automationMode === 'fetch_and_send' || triggeredBySchedule) {
-          if (selectedRecipientEmails.length > 0) {
+          if (selectedRecipientEmails.length > 0 && !isDemo) {
             setActiveTab('newsletter');
             setPendingConfirm({
               isTest: false,
@@ -409,7 +639,12 @@ export default function App() {
             });
           } else {
             setActiveTab('newsletter');
-            notify('Newsletter generated. Add subscribers to send via Gmail.', 'info');
+            notify(
+              isDemo
+                ? 'Live RSS articles loaded in Demo mode. Sign in with Google to send via Gmail.'
+                : 'Newsletter generated. Add subscribers to send via Gmail.',
+              'info'
+            );
           }
         } else {
           setActiveTab('newsletter');
@@ -452,12 +687,22 @@ export default function App() {
   }, [needsAuth, settings.scheduleEnabled, settings.scheduleTime, settings.scheduleDays, settings.lastScheduledRunDate, isFetching, handleFetchInnovations, notify]);
 
   const executeConfirmedSend = async () => {
-    if (!pendingConfirm || !user?.email) return;
+    if (!pendingConfirm) return;
+    if (isDemo || !user?.email) {
+      setPendingConfirm(null);
+      notify('Sign in with Google to send real emails through Gmail.', 'info');
+      return;
+    }
     const token = getAccessToken() || accessToken;
     if (!token) {
       setPendingConfirm(null);
-      setNeedsAuth(true);
-      setAuthNotice('Your Gmail sending session expired. Please sign in with Google again.');
+      if (!isGoogleLinked(user)) {
+        setActiveTab('account');
+        notify('Link your Google account in the Account tab to send newsletters via Gmail.', 'info');
+      } else {
+        setActiveTab('account');
+        notify('Your Gmail sending session expired. Reconnect Google in the Account tab.', 'error');
+      }
       return;
     }
 
@@ -571,11 +816,25 @@ export default function App() {
     return (
       <GoogleSignInScreen
         onSignIn={handleLogin}
+        onEnterDemo={handleEnterDemo}
+        onEmailAuthSuccess={handleEmailAuthSuccess}
+        onSignOutUnverified={() => void handleLogout()}
         isSigningIn={isLoggingIn}
         notice={authNotice}
+        initialEmailView={initialEmailView}
+        unverifiedEmail={unverifiedEmail}
+        resetOobCode={resetOobCode}
+        resetTargetEmail={resetTargetEmail}
+        onClearActionCode={handleClearActionCode}
       />
     );
   }
+
+  const activeEmail = isDemo ? DEMO_USER_EMAIL : user?.email || '';
+  const activeDisplayName = isDemo
+    ? DEMO_USER_NAME
+    : user?.displayName ||
+      (isGoogleLinked(user) ? 'Connected Google Account' : 'Verified Email Account');
 
   const activeNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
   const alreadySentForPending =
@@ -621,20 +880,40 @@ export default function App() {
         <div className="p-4 border-t border-slate-200 space-y-3 shrink-0">
           <div className="min-w-0">
             <div className="text-xs font-medium text-slate-900 truncate">
-              {user?.displayName || 'Connected Gmail'}
+              {activeDisplayName}
             </div>
             <div className="text-[11px] font-mono text-slate-500 truncate">
-              {user?.email}
+              {activeEmail}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign out
-          </button>
+          {isDemo ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => void handleLogin()}
+                className="w-full px-3 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors"
+              >
+                Connect Google Account
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Exit Demo
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out
+            </button>
+          )}
         </div>
       </aside>
 
@@ -687,15 +966,38 @@ export default function App() {
               })}
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-2">
-              <div className="text-xs font-mono text-slate-500 truncate">{user?.email}</div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign out
-              </button>
+              <div className="text-xs font-mono text-slate-500 truncate">{activeEmail}</div>
+              {isDemo ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void handleLogin();
+                    }}
+                    className="w-full px-3 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg"
+                  >
+                    Connect Google Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Exit Demo
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign out
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -733,6 +1035,22 @@ export default function App() {
           </button>
         </header>
 
+        {/* Demo Account banner */}
+        {isDemo && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+            <span>
+              <strong>Demo Account mode:</strong> Explore sample data, live RSS fetching, and website forms freely. Connect Google to send real Gmail newsletters and sync Google Sheets.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogin()}
+              className="px-3 py-1 font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              Sign in with Google
+            </button>
+          </div>
+        )}
+
         {/* Active research progress bar */}
         {pipelineStage && (
           <div className="bg-blue-50 border-b border-blue-200 px-4 sm:px-8 py-2.5 flex items-center gap-3 text-xs font-medium text-blue-900">
@@ -767,7 +1085,25 @@ export default function App() {
           {activeTab === 'subscribers' && (
             <SubscribersTab
               subscribers={subscribers}
+              sheetConfig={sheetConfig}
+              accessToken={accessToken}
+              isDemo={isDemo}
               onChange={setSubscribers}
+              onChangeSheetConfig={handleChangeSheetConfig}
+              onAuthExpired={() => {
+                clearCachedToken();
+                setAccessToken(null);
+                setActiveTab('account');
+                notify('Your Google session expired. Reconnect Google in the Account tab to sync Google Sheets.', 'error');
+              }}
+              onRequestGoogleSignIn={() => {
+                if (!isDemo && user) {
+                  setActiveTab('account');
+                  notify('Connect Google in the Account tab to enable Google Sheets sync.', 'info');
+                } else {
+                  void handleLogin();
+                }
+              }}
               onNotify={notify}
             />
           )}
@@ -792,16 +1128,34 @@ export default function App() {
               lastFetch={lastFetch}
               subscribers={subscribers}
               settings={settings}
-              senderEmail={user?.email || ''}
+              senderEmail={activeEmail}
               sendHistory={sendHistory}
               sendProgress={sendProgress}
               isFetching={isFetching}
               onFetchNow={() => void handleFetchInnovations(false)}
               onRequestSendTest={(email) => {
+                if (isDemo) {
+                  notify('Demo Account cannot send real emails. Sign in with Google to test Gmail delivery.', 'info');
+                  return;
+                }
+                if (!(getAccessToken() || accessToken)) {
+                  setActiveTab('account');
+                  notify('Connect your Google account in the Account tab to send emails through Gmail.', 'info');
+                  return;
+                }
                 if (!lastFetch) return;
                 setPendingConfirm({ isTest: true, recipients: [email], fetchData: lastFetch });
               }}
               onRequestSendAll={() => {
+                if (isDemo) {
+                  notify('Demo Account cannot send real emails. Sign in with Google to send newsletters via Gmail.', 'info');
+                  return;
+                }
+                if (!(getAccessToken() || accessToken)) {
+                  setActiveTab('account');
+                  notify('Connect your Google account in the Account tab to send newsletters through Gmail.', 'info');
+                  return;
+                }
                 if (!lastFetch || selectedRecipientEmails.length === 0) return;
                 setPendingConfirm({
                   isTest: false,
@@ -821,7 +1175,7 @@ export default function App() {
               subscribers={subscribers}
               forms={forms}
               sendHistory={sendHistory}
-              senderEmail={user?.email || ''}
+              senderEmail={activeEmail}
               checklist={checklist}
               isFetching={isFetching}
               onChangeSettings={setSettings}
@@ -832,12 +1186,29 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'account' && (
+            <AccountTab
+              user={user}
+              accessToken={accessToken}
+              isDemo={isDemo}
+              onUserUpdated={(updatedUser, newToken) => {
+                setUser(updatedUser);
+                if (typeof newToken !== 'undefined') {
+                  setAccessToken(newToken);
+                }
+              }}
+              onRequestGoogleSignIn={() => void handleLogin()}
+              onLogout={() => void handleLogout()}
+              onNotify={notify}
+            />
+          )}
+
           {activeTab === 'settings' && (
             <SettingsTab
               sources={sources}
               settings={settings}
               subscribers={subscribers}
-              senderEmail={user?.email || ''}
+              senderEmail={activeEmail}
               onChangeSources={setSources}
               onChangeSettings={setSettings}
               onNotify={notify}
@@ -851,7 +1222,7 @@ export default function App() {
         open={Boolean(pendingConfirm)}
         isTest={pendingConfirm?.isTest ?? false}
         subject={buildNewsletterSubject(pendingConfirm?.fetchData.fetchedAt)}
-        senderEmail={user?.email || ''}
+        senderEmail={activeEmail}
         senderName={settings.senderName}
         recipients={pendingConfirm?.recipients || []}
         articleCount={pendingConfirm?.fetchData.articles.length || 0}
