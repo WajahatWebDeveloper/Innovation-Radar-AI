@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type User } from 'firebase/auth';
 import {
+  Radar,
   LayoutDashboard,
   Newspaper,
   Users,
@@ -64,6 +65,7 @@ import {
 import { appendFormSubmissionToSheet, SheetsAuthExpiredError } from './services/googleSheetsService.ts';
 import {
   buildDemoChecklist,
+  buildDemoFetchData,
   buildDemoFormSubmissions,
   buildDemoSendHistory,
   buildDemoSubscribers,
@@ -83,7 +85,6 @@ import { AutomationTab } from './components/AutomationTab.tsx';
 import { SettingsTab } from './components/SettingsTab.tsx';
 import { AccountTab } from './components/AccountTab.tsx';
 import { type OtherEmailView } from './components/OtherEmailAuthPanel.tsx';
-import { RadarBadge } from './components/RadarAnimation.tsx';
 
 type NavTab =
   | 'overview'
@@ -116,16 +117,6 @@ interface ToastMessage {
   id: number;
   message: string;
   tone: 'info' | 'success' | 'error';
-}
-
-async function readJsonSafe<T>(resp: Response): Promise<{ ok: boolean; data: T | null; rawText: string }> {
-  const rawText = await resp.text();
-  if (!rawText) return { ok: false, data: null, rawText: '' };
-  try {
-    return { ok: true, data: JSON.parse(rawText) as T, rawText };
-  } catch {
-    return { ok: false, data: null, rawText };
-  }
 }
 
 export default function App() {
@@ -243,12 +234,10 @@ export default function App() {
           }),
         });
         if (!resp.ok) return;
-        const parsed = await readJsonSafe<{
+        const data = (await resp.json()) as {
           ok: boolean;
           submissions?: FormSubmission[];
-        }>(resp);
-        if (!parsed.ok || !parsed.data) return;
-        const data = parsed.data;
+        };
         if (!data.ok || !Array.isArray(data.submissions)) return;
 
         const existingSubIds = new Set(submissionsRef.current.map((s) => s.id));
@@ -495,14 +484,13 @@ export default function App() {
     setAccessToken(null);
     setAuthNotice(null);
     setSubscribers(buildDemoSubscribers());
-    setLastFetch(null);
+    setLastFetch(buildDemoFetchData());
     setFormSubmissions(buildDemoFormSubmissions());
     setSendHistory(buildDemoSendHistory());
     setChecklist(buildDemoChecklist());
     setSheetConfig(null);
     setActiveTab('overview');
-    notify('Entered Demo Account mode — scanning live public RSS feeds now.', 'info');
-    void handleFetchInnovations(false, true);
+    notify('Entered Demo Account mode. Live Gmail & Google Sheets sync stay disabled until you sign in.', 'info');
   };
 
   const handleLogin = async () => {
@@ -606,7 +594,7 @@ export default function App() {
   );
 
   const handleFetchInnovations = useCallback(
-    async (triggeredBySchedule = false, stayOnOverview = false) => {
+    async (triggeredBySchedule = false) => {
       if (isFetching) return;
       const activeCount = sources.filter((s) => s.active).length;
       if (activeCount === 0) {
@@ -619,39 +607,12 @@ export default function App() {
       setPipelineStage(`Fetching ${activeCount} public RSS feeds, deduplicating, and ranking...`);
 
       try {
-        let resp: Response | null = null;
-        let parsed: { ok: boolean; data: (FetchPipelineResponse & { error?: string }) | null; rawText: string } = {
-          ok: false,
-          data: null,
-          rawText: '',
-        };
-
-        // Retry once automatically if the hosting proxy returns a transient HTML/5xx response
-        for (let attempt = 0; attempt < 2; attempt++) {
-          resp = await fetch('/api/fetch-feeds', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ sources }),
-          });
-          parsed = await readJsonSafe<FetchPipelineResponse & { error?: string }>(resp);
-          if (parsed.ok && parsed.data) break;
-          if (attempt === 0 && (resp.status >= 500 || !parsed.ok)) {
-            await new Promise((r) => setTimeout(r, 900));
-            continue;
-          }
-          break;
-        }
-
-        if (!resp || !parsed.ok || !parsed.data) {
-          throw new Error(
-            'The RSS research server is temporarily unavailable or still starting up. Please refresh the page and try again in a few seconds.'
-          );
-        }
-
-        const data = parsed.data;
+        const resp = await fetch('/api/fetch-feeds', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sources }),
+        });
+        const data = (await resp.json()) as FetchPipelineResponse & { error?: string };
         if (!resp.ok) {
           throw new Error(data.error || 'Failed to fetch RSS feeds.');
         }
@@ -663,7 +624,7 @@ export default function App() {
           'success'
         );
 
-        if (data.articles.length === 0 || stayOnOverview) {
+        if (data.articles.length === 0) {
           setActiveTab('overview');
           return;
         }
@@ -698,7 +659,7 @@ export default function App() {
         setPipelineStage(null);
       }
     },
-    [isFetching, isDemo, sources, settings.automationMode, selectedRecipientEmails, notify]
+    [isFetching, sources, settings.automationMode, selectedRecipientEmails, notify]
   );
 
   // Optional in-tab daily schedule check (fires once per day at/after scheduleTime while app is open)
@@ -843,9 +804,9 @@ export default function App() {
   if (isCheckingAuth) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-sm text-slate-600">
-          <RadarBadge scanning size={48} />
-          <span className="font-medium text-slate-700">Loading Innovation Radar AI...</span>
+        <div className="flex items-center gap-3 text-sm text-slate-600">
+          <Loader2 className="w-5 h-5 animate-spin text-blue-700" />
+          <span>Loading Innovation Radar AI...</span>
         </div>
       </div>
     );
@@ -888,7 +849,7 @@ export default function App() {
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="h-16 px-5 flex items-center gap-2.5 border-b border-slate-200 shrink-0">
-          <RadarBadge scanning={isFetching} size={24} />
+          <Radar className="w-5 h-5 text-blue-700 shrink-0" strokeWidth={2} />
           <span className="font-display font-semibold text-base tracking-tight text-slate-900 whitespace-nowrap truncate">
             Innovation Radar AI
           </span>
@@ -966,7 +927,7 @@ export default function App() {
           <aside className="relative w-64 max-w-[80vw] bg-white h-full flex flex-col border-r border-slate-200">
             <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
               <div className="flex items-center gap-2">
-                <RadarBadge scanning={isFetching} size={22} />
+                <Radar className="w-5 h-5 text-blue-700" />
                 <span className="font-display font-semibold text-base text-slate-900">
                   Innovation Radar AI
                 </span>
@@ -1093,7 +1054,7 @@ export default function App() {
         {/* Active research progress bar */}
         {pipelineStage && (
           <div className="bg-blue-50 border-b border-blue-200 px-4 sm:px-8 py-2.5 flex items-center gap-3 text-xs font-medium text-blue-900">
-            <RadarBadge scanning size={20} />
+            <Loader2 className="w-4 h-4 animate-spin text-blue-700 shrink-0" />
             <span>{pipelineStage}</span>
           </div>
         )}

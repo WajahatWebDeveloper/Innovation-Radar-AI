@@ -128,18 +128,6 @@ export function saveSettings(settings: NewsletterSettings): void {
 export function loadLastFetch(): FetchPipelineResponse | null {
   const loaded = safeReadJson<FetchPipelineResponse | null>(STORAGE_KEYS.lastFetch, null);
   if (!loaded || !Array.isArray(loaded.articles)) return null;
-  const realArticles = loaded.articles.filter(
-    (a) => a && a.sourceId !== 'demo-source' && !a.title.startsWith('[Sample]')
-  );
-  if (realArticles.length === 0) return null;
-  if (realArticles.length !== loaded.articles.length) {
-    return {
-      ...loaded,
-      articles: realArticles,
-      topFive: realArticles.slice(0, 5),
-      sourceResults: (loaded.sourceResults || []).filter((r) => r.sourceId !== 'demo-source'),
-    };
-  }
   return loaded;
 }
 

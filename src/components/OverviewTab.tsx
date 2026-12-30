@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
   ArrowRight,
   ExternalLink,
@@ -16,7 +15,6 @@ import {
   type Subscriber,
 } from '../types.ts';
 import { formatNewsletterDate } from '../services/newsletterTemplate.ts';
-import { InnovationRadarScope } from './RadarAnimation.tsx';
 
 interface OverviewTabProps {
   lastFetch: FetchPipelineResponse | null;
@@ -61,62 +59,47 @@ export function OverviewTab({
   const failedSources = lastFetch
     ? lastFetch.sourceResults.filter((r) => !r.ok)
     : [];
-  const topIds = useMemo(
-    () => new Set((lastFetch?.topFive || []).map((a) => a.id)),
-    [lastFetch]
-  );
 
   return (
     <div className="space-y-8">
-      {/* Primary workflow strip with live radar scope */}
+      {/* Primary workflow strip */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-          <div className="space-y-4 max-w-2xl">
-            <div className="space-y-2">
-              <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-                Global research to Gmail newsletter
-              </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Fetch live articles from {activeSourcesCount} active RSS feeds, remove duplicates, classify across 18 industries, rank top breakthroughs, and prepare your responsive HTML email digest.
-              </p>
-              <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                <span>Mode: {settings.automationMode === 'fetch_and_send' ? 'Manual Fetch & Send' : 'Preview Before Sending'}</span>
-                <span aria-hidden="true">·</span>
-                <span>Selected recipients: <strong className="font-medium text-slate-700 tabular-nums">{activeSubscribers}</strong></span>
-                <span aria-hidden="true">·</span>
-                <span>Schedule: {settings.scheduleEnabled ? `Daily at ${settings.scheduleTime}` : 'Manual'}</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={onFetchNow}
-                disabled={isFetching}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
-                {isFetching ? 'Fetching Feeds...' : 'Fetch Latest Innovations'}
-              </button>
-              {lastFetch && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('newsletter')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Send className="w-4 h-4" />
-                  Review Newsletter
-                </button>
-              )}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+              Global research to Gmail newsletter
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Fetch live articles from {activeSourcesCount} active RSS feeds, remove duplicates, classify across 18 industries, rank top breakthroughs, and prepare your responsive HTML email digest.
+            </p>
+            <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span>Mode: {settings.automationMode === 'fetch_and_send' ? 'Manual Fetch & Send' : 'Preview Before Sending'}</span>
+              <span aria-hidden="true">·</span>
+              <span>Selected recipients: <strong className="font-medium text-slate-700 tabular-nums">{activeSubscribers}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>Schedule: {settings.scheduleEnabled ? `Daily at ${settings.scheduleTime}` : 'Manual'}</span>
             </div>
           </div>
-
-          <div className="lg:pl-8 lg:border-l lg:border-slate-200 shrink-0">
-            <InnovationRadarScope
-              articles={lastFetch?.articles || []}
-              topIds={topIds}
-              scanning={isFetching}
-              activeSourcesCount={activeSourcesCount}
-            />
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onFetchNow}
+              disabled={isFetching}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
+              {isFetching ? 'Fetching Feeds...' : 'Fetch Latest Innovations'}
+            </button>
+            {lastFetch && (
+              <button
+                type="button"
+                onClick={() => onNavigate('newsletter')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                Review Newsletter
+              </button>
+            )}
           </div>
         </div>
       </section>
