@@ -96,6 +96,168 @@
   color: #0f172a;
 }
 
+/* Editorial Innovation Radar animations */
+@keyframes radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radar-ping {
+  0% {
+    transform: scale(0.18);
+    opacity: 0.65;
+  }
+  80% {
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes radar-blip {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.28);
+    opacity: 1;
+  }
+}
+
+.animate-radar-sweep {
+  animation: radar-sweep 5.5s linear infinite;
+}
+
+.animate-radar-sweep-fast {
+  animation: radar-sweep 1.5s linear infinite;
+}
+
+.animate-radar-ping {
+  animation: radar-ping 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-radar-ping-fast {
+  animation: radar-ping 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-radar-ping-delayed {
+  animation: radar-ping 3.2s cubic-bezier(0.16, 1, 0.3, 1) 1.6s infinite;
+}
+
+.animate-radar-blip {
+  animation: radar-blip 2.6s ease-in-out infinite;
+}
+
+@keyframes radar-counter-spin {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes radar-turbine-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radar-node-flare {
+  0%,
+  12%,
+  100% {
+    stroke-opacity: 0.45;
+    fill-opacity: 0;
+    transform: scale(1);
+  }
+  4% {
+    stroke-opacity: 1;
+    fill-opacity: 0.14;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes radar-signal-travel {
+  0% {
+    stroke-dashoffset: 220;
+    opacity: 0.3;
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.35;
+  }
+}
+
+@keyframes radar-arc-sway {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes radar-center-halo {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.38;
+  }
+  50% {
+    transform: scale(1.38);
+    opacity: 0.12;
+  }
+}
+
+.animate-radar-counter-spin {
+  animation: radar-counter-spin 34s linear infinite;
+}
+
+.animate-radar-slow-spin {
+  animation: radar-sweep 42s linear infinite;
+}
+
+.animate-radar-turbine {
+  animation: radar-turbine-spin 6s linear infinite;
+}
+
+.animate-radar-satellite {
+  animation: radar-sweep 11s linear infinite;
+}
+
+.animate-radar-node-flare {
+  animation: radar-node-flare 5.5s linear infinite;
+}
+
+.animate-radar-signal {
+  stroke-dasharray: 26 14;
+  animation: radar-signal-travel 3.6s linear infinite;
+}
+
+.animate-radar-arc-sway {
+  animation: radar-arc-sway 9s ease-in-out infinite;
+}
+
+.animate-radar-center-halo {
+  animation: radar-center-halo 2.4s ease-in-out infinite;
+}
+
 /* Smooth reduced-motion respect */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { type User } from 'firebase/auth';
-import { Radar, Rss, Mail, ShieldCheck, Loader2, ArrowRight, UserPlus, LogIn } from 'lucide-react';
+import { Rss, Mail, ShieldCheck, Loader2, ArrowRight, UserPlus, LogIn } from 'lucide-react';
 import { OtherEmailAuthPanel, type OtherEmailView } from './OtherEmailAuthPanel.tsx';
+import { RadarBadge } from './RadarAnimation.tsx';
+import { FullRadarIllustration } from './FullRadarIllustration.tsx';
 
 interface GoogleSignInScreenProps {
   onSignIn: () => void;
@@ -41,7 +43,7 @@ export function GoogleSignInScreen({
       {/* Minimal single-line header */}
       <header className="w-full max-w-6xl mx-auto px-6 py-6 flex items-center justify-between gap-8">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <Radar className="w-5 h-5 text-blue-700" strokeWidth={2} />
+          <RadarBadge size={26} />
           <span className="font-display font-semibold text-lg tracking-tight text-slate-900">
             Innovation Radar AI
           </span>
@@ -188,16 +190,9 @@ export function GoogleSignInScreen({
             )}
           </div>
 
-          {/* Right column: Editorial illustration */}
+          {/* Right column: Full animated drafting radar */}
           <div className="lg:col-span-6 flex items-stretch">
-            <div className="w-full rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center min-h-[280px]">
-              <img
-                src="/src/assets/images/innovation_radar_editorial_1798645951413.jpg"
-                alt="Editorial drafting illustration of concentric innovation radar connecting renewable energy, microchip, robotics, biotechnology, aerospace, and agriculture"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <FullRadarIllustration />
           </div>
         </div>
       </main>

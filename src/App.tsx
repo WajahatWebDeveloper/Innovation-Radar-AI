@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type User } from 'firebase/auth';
 import {
-  Radar,
   LayoutDashboard,
   Newspaper,
   Users,
@@ -85,6 +84,7 @@ import { AutomationTab } from './components/AutomationTab.tsx';
 import { SettingsTab } from './components/SettingsTab.tsx';
 import { AccountTab } from './components/AccountTab.tsx';
 import { type OtherEmailView } from './components/OtherEmailAuthPanel.tsx';
+import { RadarBadge } from './components/RadarAnimation.tsx';
 
 type NavTab =
   | 'overview'
@@ -804,9 +804,9 @@ export default function App() {
   if (isCheckingAuth) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm text-slate-600">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-700" />
-          <span>Loading Innovation Radar AI...</span>
+        <div className="flex flex-col items-center gap-3 text-sm text-slate-600">
+          <RadarBadge scanning size={48} />
+          <span className="font-medium text-slate-700">Loading Innovation Radar AI...</span>
         </div>
       </div>
     );
@@ -849,7 +849,7 @@ export default function App() {
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="h-16 px-5 flex items-center gap-2.5 border-b border-slate-200 shrink-0">
-          <Radar className="w-5 h-5 text-blue-700 shrink-0" strokeWidth={2} />
+          <RadarBadge scanning={isFetching} size={24} />
           <span className="font-display font-semibold text-base tracking-tight text-slate-900 whitespace-nowrap truncate">
             Innovation Radar AI
           </span>
@@ -927,7 +927,7 @@ export default function App() {
           <aside className="relative w-64 max-w-[80vw] bg-white h-full flex flex-col border-r border-slate-200">
             <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
               <div className="flex items-center gap-2">
-                <Radar className="w-5 h-5 text-blue-700" />
+                <RadarBadge scanning={isFetching} size={22} />
                 <span className="font-display font-semibold text-base text-slate-900">
                   Innovation Radar AI
                 </span>
@@ -1054,7 +1054,7 @@ export default function App() {
         {/* Active research progress bar */}
         {pipelineStage && (
           <div className="bg-blue-50 border-b border-blue-200 px-4 sm:px-8 py-2.5 flex items-center gap-3 text-xs font-medium text-blue-900">
-            <Loader2 className="w-4 h-4 animate-spin text-blue-700 shrink-0" />
+            <RadarBadge scanning size={20} />
             <span>{pipelineStage}</span>
           </div>
         )}
