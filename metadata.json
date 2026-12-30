@@ -1,0 +1,6 @@
+{
+  "name": "Innovation Radar AI",
+  "description": "Discover the latest global innovations from public RSS research feeds and send curated HTML newsletters through Gmail.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
